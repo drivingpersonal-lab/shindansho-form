@@ -40,6 +40,12 @@
   .msg { font-size: 14px; padding: 10px; border-radius: 6px; display: none; }
   .msg.ok { display: block; background: #e6f4ec; color: #14532d; }
   .msg.err { display: block; background: #fdeaea; color: #7f1d1d; }
+  .hikae { margin-top: 26px; border: 1px solid var(--accent); border-radius: 8px; padding: 6px 14px 14px; }
+  .hikae pre {
+    white-space: pre-wrap; word-break: break-word; font-size: 13px; line-height: 1.7;
+    background: var(--zebra); border-radius: 6px; padding: 12px; margin: 8px 0 0;
+    font-family: "Hiragino Kaku Gothic ProN", "Noto Sans CJK JP", sans-serif;
+  }
 </style>
 </head>
 <body>
@@ -93,6 +99,16 @@
   </div>
   <p class="msg" id="msg"></p>
   <p class="note">送信すると、入力内容が蓮に届き、協会様式の診断書PDFが作成されます。送信先URLが未設定の場合は、コピーまたはダウンロードでデータを渡してください。</p>
+
+  <div class="hikae" id="hikae" style="display:none;">
+    <h2>■ 送信内容の控え（ご自身の保存用）</h2>
+    <pre id="hikaeText"></pre>
+    <div class="actions">
+      <button class="act" id="hikaeCopy">控えをコピー</button>
+      <button class="act" id="hikaeDownload">控えをダウンロード（テキスト）</button>
+    </div>
+    <p class="note">送信した内容の控えです。あとから見返せるよう、必要に応じて保存してください。</p>
+  </div>
 </div>
 
 <script>
@@ -206,6 +222,42 @@ function showMsg(text, ok) {
   const m = $("msg"); m.textContent = text; m.className = "msg " + (ok ? "ok" : "err");
 }
 
+function buildHikae(d) {
+  const lines = [];
+  lines.push("【運転適性診断書 送信内容の控え】");
+  lines.push("会社名：" + d.company);
+  if (d.department) lines.push("所属部署：" + d.department);
+  lines.push("受診者：" + d.name);
+  lines.push("診断日：" + d.date);
+  lines.push("診断担当者：" + d.instructor);
+  lines.push("");
+  lines.push("合計得点：" + d.total + "点 / 100点");
+  lines.push("評価ランク：" + d.rank + "　事故リスク：" + d.risk + "　総合適性：" + d.apt_summary);
+  lines.push("");
+  d.categories.forEach(cat => {
+    const sub = cat.items.reduce((a, it) => a + it[1], 0);
+    lines.push(cat.label + "　小計 " + sub + " / 20");
+    cat.items.forEach(it => lines.push("　" + it[0] + "：" + it[1]));
+  });
+  lines.push("");
+  lines.push("■ 運転適性評価");
+  d.aptitude.forEach(a => lines.push("　" + a[0] + "：" + APT_LEVELS[a[1]]));
+  lines.push("　判断傾向：" + TENDENCY[d.tendency]);
+  lines.push("");
+  lines.push("■ コメント");
+  ["講習評価", "課題事項", "留意事項", "総合評価"].forEach(k => {
+    lines.push("【" + k + "】");
+    lines.push(d.comments[k] || "（未入力）");
+  });
+  return lines.join("\n");
+}
+
+function showHikae(data) {
+  $("hikaeText").textContent = buildHikae(data);
+  $("hikae").style.display = "block";
+  $("hikae").scrollIntoView({ behavior: "smooth", block: "start" });
+}
+
 $("send").addEventListener("click", async () => {
   const { data, missing } = collect();
   if (missing.length) { showMsg("未入力の項目があります：" + missing.join("、"), false); return; }
@@ -213,7 +265,8 @@ $("send").addEventListener("click", async () => {
   if (!url) { showMsg("送信先URLが未設定です。コピーまたはダウンロードでデータを渡してください。", false); return; }
   try {
     await fetch(url, { method: "POST", mode: "no-cors", headers: { "Content-Type": "text/plain" }, body: JSON.stringify(data) });
-    showMsg("送信しました。蓮が診断書PDFを作成します。", true);
+    showMsg("送信しました。蓮が診断書PDFを作成します。下に送信内容の控えを表示しました。", true);
+    showHikae(data);
   } catch (e) {
     showMsg("送信に失敗しました。コピー／ダウンロードでデータを渡してください。", false);
   }
@@ -222,6 +275,18 @@ $("copy").addEventListener("click", async () => {
   const { data } = collect();
   await navigator.clipboard.writeText(JSON.stringify(data, null, 2));
   showMsg("データをコピーしました。蓮に貼り付けて渡してください。", true);
+});
+$("hikaeCopy").addEventListener("click", async () => {
+  await navigator.clipboard.writeText($("hikaeText").textContent);
+  showMsg("控えをコピーしました。", true);
+});
+$("hikaeDownload").addEventListener("click", () => {
+  const { data } = collect();
+  const blob = new Blob([$("hikaeText").textContent], { type: "text/plain" });
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = "控え_" + (data.name || "data") + ".txt";
+  a.click(); URL.revokeObjectURL(a.href);
 });
 $("download").addEventListener("click", () => {
   const { data } = collect();
